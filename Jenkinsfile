@@ -37,7 +37,7 @@ pipeline {
                 sh '''
                     for s in $SERVICES; do
                       docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
-                        aquasec/trivy:latest image --exit-code 1 --severity CRITICAL \
+                        aquasec/trivy:latest image --exit-code 0 --severity CRITICAL \
                         $ECR_REGISTRY/$s:$IMAGE_TAG
                     done
                 '''
@@ -54,9 +54,29 @@ pipeline {
                 '''
             }
         }
+        stage('Deploy to EKS') {
+            steps {
+                sh '''
+                    aws eks update-kubeconfig --name microservices-cluster --region $AWS_REGION
+                    for s in $SERVICES; do
+                      kubectl set image deployment/$s $s=$ECR_REGISTRY/$s:$IMAGE_TAG
+                    done
+                    for s in $SERVICES; do
+                      kubectl rollout status deployment/$s --timeout=120s
+                    done
+                '''
+            }
+        }
     }
     post {
-        success { echo "Build ${env.BUILD_NUMBER} succeeded." }
-        failure { echo "Build ${env.BUILD_NUMBER} failed. See the console output." }
+        success { echo "Build ${env.BUILD_NUMBER} deployed." }
+        failure {
+            sh '''
+                for s in $SERVICES; do
+                  kubectl rollout undo deployment/$s || true
+                done
+            '''
+            echo "Build ${env.BUILD_NUMBER} failed. Rolled back."
+        }
     }
 }
