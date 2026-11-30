@@ -27,7 +27,7 @@ pipeline {
             steps {
                 sh '''
                     for s in $SERVICES; do
-                      docker build --platform linux/amd64 -t $ECR_REGISTRY/$s:$IMAGE_TAG ./$s
+                      docker build --platform linux/amd64 -t $ECR_REGISTRY/$s:$IMAGE_TAG -t $ECR_REGISTRY/$s:latest ./$s
                     done
                 '''
             }
@@ -49,6 +49,7 @@ pipeline {
                     aws ecr get-login-password --region $AWS_REGION | docker login --username AWS --password-stdin $ECR_REGISTRY
                     for s in $SERVICES; do
                       docker push $ECR_REGISTRY/$s:$IMAGE_TAG
+                      docker push $ECR_REGISTRY/$s:latest
                     done
                 '''
             }
