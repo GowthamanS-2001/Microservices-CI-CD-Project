@@ -1,3 +1,8 @@
+def notify(String msg, String color) {
+    try { slackSend(channel: '#deployments', color: color, message: msg) }
+    catch (e) { echo "Slack not configured, skipping." }
+}
+
 pipeline {
     agent any
     environment {
@@ -37,13 +42,14 @@ pipeline {
                 sh '''
                     for s in $SERVICES; do
                       docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
-                        aquasec/trivy:latest image --exit-code 0 --severity CRITICAL \
+                        aquasec/trivy:latest image --exit-code 1 --severity CRITICAL \
                         $ECR_REGISTRY/$s:$IMAGE_TAG
                     done
                 '''
             }
         }
         stage('Push Image') {
+            when { branch 'main' }
             steps {
                 sh '''
                     aws ecr get-login-password --region $AWS_REGION | docker login --username AWS --password-stdin $ECR_REGISTRY
@@ -55,28 +61,40 @@ pipeline {
             }
         }
         stage('Deploy to EKS') {
+            when { branch 'main' }
             steps {
-                sh '''
-                    aws eks update-kubeconfig --name microservices-cluster --region $AWS_REGION
-                    for s in $SERVICES; do
-                      kubectl set image deployment/$s $s=$ECR_REGISTRY/$s:$IMAGE_TAG
-                    done
-                    for s in $SERVICES; do
-                      kubectl rollout status deployment/$s --timeout=120s
-                    done
-                '''
+                script {
+                    sh 'aws eks update-kubeconfig --name microservices-cluster --region $AWS_REGION'
+                    try {
+                        sh '''
+                            for s in $SERVICES; do
+                              kubectl set image deployment/$s $s=$ECR_REGISTRY/$s:$IMAGE_TAG
+                            done
+                            for s in $SERVICES; do
+                              kubectl rollout status deployment/$s --timeout=120s
+                            done
+                        '''
+                    } catch (e) {
+                        sh 'for s in $SERVICES; do kubectl rollout undo deployment/$s || true; done'
+                        error("Deploy failed and was rolled back.")
+                    }
+                }
             }
         }
     }
     post {
-        success { echo "Build ${env.BUILD_NUMBER} deployed." }
+        success {
+            script { notify("Build ${env.BUILD_NUMBER} on ${env.BRANCH_NAME} succeeded.", 'good') }
+        }
         failure {
-            sh '''
-                for s in $SERVICES; do
-                  kubectl rollout undo deployment/$s || true
-                done
-            '''
-            echo "Build ${env.BUILD_NUMBER} failed. Rolled back."
+            script {
+                notify("Build ${env.BUILD_NUMBER} on ${env.BRANCH_NAME} FAILED: ${env.BUILD_URL}", 'danger')
+                try {
+                    emailext subject: "Build Failed: ${env.JOB_NAME} #${env.BUILD_NUMBER}",
+                             body: "Check the console output at ${env.BUILD_URL}",
+                             to: 'gowthamans.ofcl@gmail.com'
+                } catch (e) { echo "Email not configured, skipping." }
+            }
         }
     }
 }
