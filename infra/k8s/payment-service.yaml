@@ -17,7 +17,7 @@ spec:
     spec:
       containers:
       - name: payment-service
-        image: 278758725796.dkr.ecr.eu-north-1.amazonaws.com/payment-serviceatest
+        image: 278758725796.dkr.ecr.eu-north-1.amazonaws.com/payment-service:latest
         ports: [{ containerPort: 3000 }]
         readinessProbe:
           httpGet: { path: /health, port: 3000 }

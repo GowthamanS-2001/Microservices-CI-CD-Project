@@ -17,7 +17,7 @@ spec:
     spec:
       containers:
       - name: user-service
-        image: 278758725796.dkr.ecr.eu-north-1.amazonaws.com/user-serviceatest
+        image: 278758725796.dkr.ecr.eu-north-1.amazonaws.com/user-service:latest
         ports: [{ containerPort: 3000 }]
         readinessProbe:
           httpGet: { path: /health, port: 3000 }
